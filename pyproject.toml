@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "incrementality-lab"
-version = "0.1.0"
+version = "0.1.1"
 description = "Design and read geo experiments with a synthetic control, checked against simulated ground truth."
 readme = "README.md"
 requires-python = ">=3.11"

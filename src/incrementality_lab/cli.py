@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from dataclasses import asdict
 
 import pandas as pd
 
@@ -43,6 +45,7 @@ def _parser() -> argparse.ArgumentParser:
     ana.add_argument("--treated", type=_list, required=True)
     ana.add_argument("--start", required=True)
     ana.add_argument("--alpha", type=float, default=0.05)
+    ana.add_argument("--json", action="store_true", help="print the result as JSON")
     return parser
 
 
@@ -63,6 +66,9 @@ def _run(args: argparse.Namespace) -> None:
     else:
         panel = pd.read_csv(args.csv)
         res = analyze_test(panel, args.treated, args.start, alpha=args.alpha)
+        if args.json:
+            print(json.dumps(asdict(res), indent=2))
+            return
         print(f"lift      {res.lift:+.2%}")
         print(f"interval  {res.ci_low:+.2%} to {res.ci_high:+.2%}")
         print(f"p-value   {res.p_value:.3f}")

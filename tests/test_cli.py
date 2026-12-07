@@ -57,3 +57,17 @@ def test_missing_file_exits_2(capsys):
     code = main(["analyze", "--csv", "/nonexistent.csv", "--treated", "r00", "--start", "2026-05-01"])
     assert code == 2
     assert "Traceback" not in capsys.readouterr().err
+
+
+def test_analyze_json_is_machine_readable(tmp_path, capsys):
+    import json
+
+    path = make_csv(tmp_path)
+    capsys.readouterr()
+    code = main(["analyze", "--csv", str(path), "--treated", "r00,r01,r02",
+                 "--start", "2026-05-01", "--json"])
+    out = capsys.readouterr().out
+    assert code == 0
+    data = json.loads(out)
+    assert {"lift", "ci_low", "ci_high", "p_value", "did_lift", "pre_fit_error"} <= set(data)
+    assert data["ci_low"] <= data["lift"] <= data["ci_high"]
