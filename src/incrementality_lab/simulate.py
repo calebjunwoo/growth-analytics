@@ -34,7 +34,7 @@ def simulate_panel(
     year_load = rng.normal(1.0, 0.25, n_regions)
 
     trend = 0.0004 * t
-    weekday = 0.12 * np.sin(2 * np.pi * (dates.dayofweek.to_numpy() - 1) / 7)
+    weekday = 0.12 * np.sin(2 * np.pi * (dates.day_of_week.to_numpy() - 1) / 7)
     yearly = 0.10 * np.sin(2 * np.pi * t / 365.25)
     shared_shock = np.cumsum(rng.normal(0, 0.006, n_days))
     shock_load = rng.normal(1.0, 0.2, n_regions)
