@@ -45,7 +45,7 @@ Input for `analyze` is a CSV with `date`, `region` and `outcome` columns, one ro
 
 1. **Counterfactual.** Each region's history is divided by its own average. The treated regions' average is then matched with a mix of control regions: nonnegative weights that sum to 1 and make the mix track the treated series before the test. After the test starts, that mix is what the treated regions would have done without ads.
 2. **Lift.** Treated total over counterfactual total across the test days, minus 1.
-3. **Uncertainty.** The same lift number is computed on earlier windows of the history that are as long as the test, each predicted with weights fit only on days before it. The spread of those pretend lifts is the noise. The interval and p-value use that spread with a t distribution, and the degrees of freedom are the number of non-overlapping windows the history holds.
+3. **Uncertainty.** The same lift number is computed on earlier windows of the history that are as long as the test, each predicted with weights fit only on days before it. The spread of those pretend lifts is the noise. The interval and p-value use that spread with a t distribution, and the degrees of freedom are the number of non-overlapping test-length windows in the part of the history that was predicted out of sample (the later 60%).
 4. **Design.** Regions the others track well are suggested for treatment. Power is the share of pretend tests, with the window slid along your history and the lift added by hand, that come out significant.
 
 ## How it was checked
@@ -66,7 +66,7 @@ Reading it: the estimate is close to unbiased, the intervals cover the truth mor
 
 What I changed because of these checks: the first version took its spread from gaps measured inside the fitted window. Its intervals covered the truth only 78% of the time and it flagged 32% of no-effect experiments. Gaps between a synthetic control and its target persist for weeks, so a short history holds only a few independent windows. The current method pays for that, and the numbers above are what it costs.
 
-Tests: `pytest`. They cover the weights (nonnegative, sum to 1, recover a known mixture), input checks, recovery of an injected lift and the CLI. CI runs them on Python 3.11 to 3.13 with ruff and a secret scan.
+Tests: `pytest`. They cover the weights (nonnegative, sum to 1, recover a known mixture), input checks (unbalanced, duplicate, NaN, zero or negative data, too few controls or days), recovery of an injected lift and the CLI. CI runs them on Python 3.11 to 3.13 with ruff and a secret scan.
 
 ## What this does not show
 

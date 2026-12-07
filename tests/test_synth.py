@@ -95,3 +95,27 @@ def test_nan_outcome(panel):
     bad.loc[5, "outcome"] = np.nan
     with pytest.raises(ValueError, match="NaN"):
         validate_panel(bad, ["r00"], "2026-03-01")
+
+
+def _constant(value, treated_value=None):
+    rows = []
+    for d in pd.date_range("2026-01-01", periods=100).strftime("%Y-%m-%d"):
+        for i in range(6):
+            v = treated_value if (i == 0 and treated_value is not None) else value
+            rows.append((d, f"r{i}", v))
+    return pd.DataFrame(rows, columns=["date", "region", "outcome"])
+
+
+def test_all_zero_panel_raises():
+    with pytest.raises(ValueError, match="zero"):
+        validate_panel(_constant(0.0), ["r0"], "2026-03-20")
+
+
+def test_zero_treated_before_test_raises():
+    with pytest.raises(ValueError, match="treated"):
+        validate_panel(_constant(100.0, treated_value=0.0), ["r0"], "2026-03-20")
+
+
+def test_negative_outcome_raises():
+    with pytest.raises(ValueError, match="negative"):
+        validate_panel(_constant(-5.0), ["r0"], "2026-03-20")

@@ -74,6 +74,14 @@ def validate_panel(panel: pd.DataFrame, treated: list[str], test_start: str) -> 
             f"({len(set(treated))} treated of {len(regions)})"
         )
 
+    if (panel["outcome"] < 0).any():
+        raise ValueError("panel has negative outcomes; relative lift needs counts or revenue")
+    pre = panel[panel["date"] < test_start]
+    if pre[pre["region"].isin(treated)]["outcome"].sum() <= 0:
+        raise ValueError("treated regions have zero outcome before the test")
+    if pre[~pre["region"].isin(treated)]["outcome"].sum() <= 0:
+        raise ValueError("control regions have zero outcome before the test")
+
     pre_days = sum(d < test_start for d in dates)
     test_days = sum(d >= test_start for d in dates)
     if pre_days < MIN_PRE_DAYS:
