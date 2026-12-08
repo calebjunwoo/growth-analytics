@@ -60,3 +60,34 @@ def test_deterministic():
     a = analyze_test(panel, TREATED, TEST_START)
     b = analyze_test(panel, TREATED, TEST_START)
     assert a == b
+
+
+def test_placebo_windows_use_only_earlier_days_and_the_test_length():
+    import numpy as np
+
+    from incrementality_lab.analyze import _placebo_lifts
+
+    rng = np.random.default_rng(0)
+    x = np.exp(rng.normal(0, 0.05, (120, 6))) * 100
+    y = x @ np.full(6, 1 / 6)
+    pre = np.ones(120, dtype=bool)
+    lifts, df = _placebo_lifts(y, x, pre, 28)
+    assert len(lifts) >= 5 and df >= 2
+    assert np.abs(lifts).max() < 1e-3  # treated is an exact mixture of the controls
+
+    shocked = y.copy()
+    shocked[-28:] *= 1.5  # the last window is the only one that sees this
+    lifts2, _ = _placebo_lifts(shocked, x, pre, 28)
+    assert abs(lifts2[0] - 0.5) < 0.05 or abs(lifts2[-1] - 0.5) < 0.05
+
+
+def test_false_positives_stay_near_nominal_with_longer_history():
+    from incrementality_lab.analyze import analyze_test
+    from incrementality_lab.simulate import simulate_panel
+
+    flagged = 0
+    for i in range(40):
+        panel = simulate_panel(20, 208, "2026-01-01", ["r00", "r01", "r02"], 0.0,
+                               "2026-06-30", seed=4000 + i)
+        flagged += analyze_test(panel, ["r00", "r01", "r02"], "2026-06-30").p_value < 0.05
+    assert flagged <= 6

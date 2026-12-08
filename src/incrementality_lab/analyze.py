@@ -10,8 +10,6 @@ from scipy import stats
 
 from .synth import fit_weights, validate_panel
 
-N_FOLDS = 4
-INIT_SHARE = 0.4
 MIN_TRAIN = 14
 
 
@@ -43,28 +41,31 @@ def _counterfactual(wide: pd.DataFrame, treated: list[str], test_start: str):
     return y, cf, pre, dict(zip(controls, weights.tolist(), strict=True)), x
 
 
-def _out_of_sample_cf(y: np.ndarray, x: np.ndarray, pre: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Rolling-origin pre-period counterfactuals, as ``(actual, predicted)``.
+def _placebo_lifts(
+    y: np.ndarray, x: np.ndarray, pre: np.ndarray, length: int
+) -> tuple[np.ndarray, int]:
+    """Lifts measured on pre-period windows of the test's length, as ``(lifts, df)``.
 
-    Each later block of days is predicted with weights fit only on earlier days, which
-    mirrors the real test: weights are fit on the past and used on the future. Gaps from
-    the fitted window itself, or from blocks predicted with data on both sides, are too
-    small and make the test over-confident.
+    Each window is predicted with weights fit only on the days before it, so it repeats
+    what the real test does: fit on the past, predict ``length`` days ahead. The windows
+    slide by a quarter of their length, so they overlap; ``df`` counts how many of them
+    would not overlap, which is how many independent looks the history really gives.
     """
     idx = np.flatnonzero(pre)
     n = len(idx)
-    start = min(max(MIN_TRAIN, int(INIT_SHARE * n)), n - 1)
-    cf_parts = []
-    for fold in np.array_split(np.arange(start, n), N_FOLDS):
-        if len(fold) == 0:
-            continue
-        train = np.arange(0, fold[0])
-        yt, xt = y[idx[train]], x[idx[train]]
+    min_train = max(MIN_TRAIN, min(28, n // 2))
+    length = min(length, max(n - min_train, 1))
+    stride = max(length // 4, 1)
+    lifts = []
+    for first in range(n - length, min_train - 1, -stride):
+        train, window = idx[:first], idx[first:first + length]
+        yt, xt = y[train], x[train]
         y_mean = float(yt.mean()) or 1.0
         x_mean = np.where(xt.mean(axis=0) == 0.0, 1.0, xt.mean(axis=0))
         w = fit_weights(yt / y_mean, xt / x_mean)
-        cf_parts.append(y_mean * ((x[idx[fold]] / x_mean) @ w))
-    return y[idx[start:]], np.concatenate(cf_parts)
+        cf = y_mean * ((x[window] / x_mean) @ w)
+        lifts.append(y[window].sum() / cf.sum() - 1.0)
+    return np.asarray(lifts), max((n - min_train) // length, 1)
 
 
 def analyze_test(
@@ -91,18 +92,10 @@ def analyze_test(
     pre_fit_error = float(np.sqrt(np.mean(gap[pre] ** 2)))
 
     length = int(post.sum())
-    y_pre, cf_pre = _out_of_sample_cf(y, x, pre)
-    n_windows = len(y_pre) - length + 1
-    if n_windows >= 1:
-        sums_y = np.convolve(y_pre, np.ones(length), mode="valid")
-        sums_cf = np.convolve(cf_pre, np.ones(length), mode="valid")
-        sigma = float(np.sqrt(np.mean((sums_y / sums_cf - 1.0) ** 2)))
-    else:
-        sigma = float(np.sqrt(np.mean((y_pre / cf_pre - 1.0) ** 2)))
+    placebo, df = _placebo_lifts(y, x, pre, length)
     # Gaps persist for weeks, so a pre-period holds only a few independent windows of the
     # test's length. The t distribution with that many degrees of freedom pays for it.
-    df = max(len(y_pre) // length, 1)
-    sigma = max(sigma, 1e-12)
+    sigma = max(float(np.sqrt(np.mean(placebo**2))), 1e-12)
     p_value = float(2.0 * stats.t.sf(abs(lift) / sigma, df))
     half = float(stats.t.ppf(1.0 - alpha / 2.0, df) * sigma)
     ci_low, ci_high = lift - half, lift + half

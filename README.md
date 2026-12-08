@@ -45,26 +45,33 @@ Input for `analyze` is a CSV with `date`, `region` and `outcome` columns, one ro
 
 1. **Counterfactual.** Each region's history is divided by its own average. The treated regions' average is then matched with a mix of control regions: nonnegative weights that sum to 1 and make the mix track the treated series before the test. After the test starts, that mix is what the treated regions would have done without ads.
 2. **Lift.** Treated total over counterfactual total across the test days, minus 1.
-3. **Uncertainty.** The same lift number is computed on earlier windows of the history that are as long as the test, each predicted with weights fit only on days before it. The spread of those pretend lifts is the noise. The interval and p-value use that spread with a t distribution, and the degrees of freedom are the number of non-overlapping test-length windows in the part of the history that was predicted out of sample (the later 60%).
+3. **Uncertainty.** The same lift number is computed on earlier windows of the history that are as long as the test, each predicted with weights fit only on days before it. The windows slide by a quarter of their length. The spread of those pretend lifts is the noise. The interval and p-value use that spread with a t distribution, and the degrees of freedom are the number of non-overlapping test-length windows the history holds after the first 28 days.
 4. **Design.** Regions the others track well are suggested for treatment. Power is the share of pretend tests, with the window slid along your history and the lift added by hand, that come out significant.
 
 ## How it was checked
 
-`python scripts/validate.py --runs 200 --seed 1` ran 200 simulated experiments per row. Each has 20 regions, 3 treated, 120 history days and a 28-day test. This is the script's output, unedited:
+`python scripts/validate.py --runs 200 --seed 1` ran 200 simulated experiments per row. Each has 20 regions and 3 treated regions; history and test length are 120 and 28 days unless the row says otherwise. This is the script's output, unedited:
 
 | scenario | true lift | bias | spread | interval coverage | share flagged (p < 0.05) |
 | --- | --- | --- | --- | --- | --- |
 | no effect | +0% | +0.05% | 0.90% | 99% | 1% |
-| lift 2% | +2% | +0.05% | 0.92% | 99% | 22% |
-| lift 5% | +5% | +0.05% | 0.95% | 99% | 72% |
-| lift 10% | +10% | +0.05% | 0.99% | 99% | 98% |
-| lift 20% | +20% | +0.05% | 1.09% | 99% | 100% |
-| no effect, noisy regions (10%) | +0% | +0.10% | 1.76% | 100% | 0% |
-| lift 10%, noisy regions (10%) | +10% | +0.11% | 1.93% | 100% | 78% |
+| lift 2% | +2% | +0.05% | 0.92% | 99% | 24% |
+| lift 5% | +5% | +0.05% | 0.95% | 98% | 84% |
+| lift 10% | +10% | +0.05% | 0.99% | 98% | 100% |
+| lift 20% | +20% | +0.05% | 1.09% | 98% | 100% |
+| no effect, noisy regions (10%) | +0% | +0.10% | 1.76% | 98% | 2% |
+| lift 10%, noisy regions (10%) | +10% | +0.11% | 1.93% | 97% | 90% |
+| no effect, 90 days of history, 14-day test | +0% | -0.11% | 1.28% | 96% | 4% |
+| no effect, 180 days of history | +0% | -0.12% | 1.49% | 89% | 11% |
+| no effect, 300 days of history | +0% | -0.03% | 1.06% | 100% | 0% |
+| lift 5%, 180 days of history | +5% | -0.12% | 1.57% | 88% | 87% |
 
-Reading it: the estimate is close to unbiased, the intervals cover the truth more often than the nominal 95%, and a test with no effect was flagged in 1% of runs against the 5% allowed. The cost of being careful is power. With this much history, a 2% lift is flagged in about one run in five and a 5% lift in about seven of ten.
+Reading it:
 
-What I changed because of these checks: the first version took its spread from gaps measured inside the fitted window. Its intervals covered the truth only 78% of the time and it flagged 32% of no-effect experiments. Gaps between a synthetic control and its target persist for weeks, so a short history holds only a few independent windows. The current method pays for that, and the numbers above are what it costs.
+- On the default setup the estimate is close to unbiased, the intervals cover the truth more often than the nominal 95%, and a test with no effect was flagged in 1% of runs against the 5% allowed. The cost of being careful is power: with this history a 2% lift is flagged in about one run in four, a 5% lift in about five of six.
+- The calibration is not uniform. With 180 days of history, no-effect tests were flagged in 11% of runs and the intervals covered 89%. With 300 days they were flagged in 0%. In this simulator the regions' yearly patterns differ and the test window lands where that pattern is steepest, so the gap between the synthetic control and the treated regions is larger than the earlier pre-period windows suggest. A real history can behave the same way when the seasonal slope is steep at the test start. Treat a p-value near 0.05 as borderline.
+
+What I changed because of these checks: the first version took its spread from gaps measured inside the fitted window. Its intervals covered the truth only 78% of the time and it flagged 32% of no-effect experiments. The second version used short blocks that were shorter than the test, which hid the fact that errors grow with the prediction horizon. The current version measures the spread on windows as long as the test, each predicted from the days before it, the same way the real test is. A broader check across history lengths found the 180-day problem above, and it is not fixed.
 
 Tests: `pytest`. They cover the weights (nonnegative, sum to 1, recover a known mixture), input checks (unbalanced, duplicate, NaN, zero or negative data, too few controls or days), recovery of an injected lift and the CLI. CI runs them on Python 3.11 to 3.13 with ruff and a secret scan.
 
