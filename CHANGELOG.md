@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `scripts/validate.py --history-days ... [--test-days N]` checks no effect and a 5% lift
+  at every supplied history length. Rows are flushed as they finish for long runs.
+- Invalid run counts, history lengths and test lengths exit with an argument error.
+
 ## 0.1.2 (2026-12-08)
 
 - The placebo windows used for the interval and p-value are now as long as the test and each is predicted from all earlier days. Power at a 5% lift went from 72% to 84% on the default setup.

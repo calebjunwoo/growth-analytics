@@ -98,4 +98,17 @@ ruff check .
 python scripts/validate.py --runs 200 --seed 1
 ```
 
+To check calibration across history lengths, run the same no-effect and 5% lift cases
+with a fixed 28-day test:
+
+```bash
+python -u scripts/validate.py --runs 100 --seed 1 \
+    --history-days 90 120 150 180 210 240 270 300 --test-days 28
+```
+
+This replaces the default scenarios for that run. Each history gets both cases, so
+changes to the intervals can be checked for false positives and lost power together.
+Use a different seed for a separate check before accepting a method change. These
+checks do not fix the calibration problem described above.
+
 Built solo by Caleb Junwoo Park with Claude Code. MIT licence.

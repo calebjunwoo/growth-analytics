@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from incrementality_lab.analyze import analyze_test
 from incrementality_lab.simulate import simulate_panel
+from incrementality_lab.synth import MIN_PRE_DAYS
 
 TREATED = ["r00", "r01", "r02"]
 N_REGIONS = 20
@@ -68,18 +69,45 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--runs", type=int, default=200)
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument(
+        "--history-days", type=int, nargs="+", metavar="DAYS",
+        help="check no effect and a 5%% lift at each history length instead of the default rows",
+    )
+    parser.add_argument(
+        "--test-days", type=int,
+        help="test length for --history-days (default: 28)",
+    )
     args = parser.parse_args()
+    if args.runs < 1:
+        parser.error("--runs must be at least 1")
+    if args.history_days is not None and any(h < MIN_PRE_DAYS for h in args.history_days):
+        parser.error(f"--history-days must be at least {MIN_PRE_DAYS}")
+    if args.test_days is not None:
+        if args.test_days < 1:
+            parser.error("--test-days must be at least 1")
+        if args.history_days is None:
+            parser.error("--test-days requires --history-days")
+
+    scenarios = SCENARIOS
+    if args.history_days is not None:
+        test_days = args.test_days if args.test_days is not None else 28
+        scenarios = [
+            (f"{name}, {history} days of history, {test_days}-day test",
+             lift, 0.04, history, test_days)
+            for history in args.history_days
+            for name, lift in (("no effect", 0.0), ("lift 5%", 0.05))
+        ]
 
     print(f"{args.runs} simulated experiments per row, seed {args.seed}. "
           f"{N_REGIONS} regions, 3 treated; history and test length as named in each row "
-          "(default 120 days and 28 days).\n")
+          "(default 120 days and 28 days).\n", flush=True)
     print("| scenario | true lift | bias | spread | interval coverage | share flagged (p < 0.05) |")
     print("| --- | --- | --- | --- | --- | --- |")
-    for name, lift, noise, history, test in SCENARIOS:
+    for name, lift, noise, history, test in scenarios:
         r = run_scenario(lift, noise, history, test, args.runs, args.seed)
         print(
             f"| {name} | {lift:+.0%} | {r['bias']:+.2%} | {r['spread']:.2%} | "
-            f"{r['coverage']:.0%} | {r['detected']:.0%} |"
+            f"{r['coverage']:.0%} | {r['detected']:.0%} |", flush=True,
         )
 
 
