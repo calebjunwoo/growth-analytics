@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from .synth import fit_weights, validate_panel
+from .synth import canonical_date, clean_panel, fit_weights, validate_panel
 
 MIN_TRAIN = 14
 
@@ -22,6 +22,8 @@ class Result:
     did_lift: float
     weights: dict[str, float]
     pre_fit_error: float
+    alpha: float = 0.05
+    df: int = 1
 
 
 def _counterfactual(wide: pd.DataFrame, treated: list[str], test_start: str):
@@ -54,7 +56,8 @@ def _placebo_lifts(
     idx = np.flatnonzero(pre)
     n = len(idx)
     min_train = max(MIN_TRAIN, min(28, n // 2))
-    length = min(length, max(n - min_train, 1))
+    if length < 1 or n - min_train < length:
+        raise ValueError("not enough pre-period history for a placebo as long as the test")
     stride = max(length // 4, 1)
     lifts = []
     for first in range(n - length, min_train - 1, -stride):
@@ -64,6 +67,8 @@ def _placebo_lifts(
         x_mean = np.where(xt.mean(axis=0) == 0.0, 1.0, xt.mean(axis=0))
         w = fit_weights(yt / y_mean, xt / x_mean)
         cf = y_mean * ((x[window] / x_mean) @ w)
+        if not np.isfinite(cf).all() or cf.sum() <= 0:
+            raise ValueError("placebo counterfactual must be finite and positive")
         lifts.append(y[window].sum() / cf.sum() - 1.0)
     return np.asarray(lifts), max((n - min_train) // length, 1)
 
@@ -82,14 +87,20 @@ def analyze_test(
     weights fit only on earlier days. The p-value and interval use that spread with a t
     distribution.
     """
+    if not np.isfinite(alpha) or not 0.0 < alpha < 1.0:
+        raise ValueError("alpha must be finite and between 0 and 1")
+    panel = clean_panel(panel)
+    test_start = canonical_date(test_start, "test_start")
     validate_panel(panel, treated, test_start)
     wide = panel.pivot(index="date", columns="region", values="outcome").sort_index()
     y, cf, pre, weights, x = _counterfactual(wide, list(treated), test_start)
     post = ~pre
+    if not np.isfinite(cf).all() or (cf[pre] <= 0).any() or cf[post].sum() <= 0:
+        raise ValueError("counterfactual must be finite and positive before and during the test")
 
-    gap = y / cf - 1.0
+    gap = y[pre] / cf[pre] - 1.0
     lift = float(y[post].sum() / cf[post].sum() - 1.0)
-    pre_fit_error = float(np.sqrt(np.mean(gap[pre] ** 2)))
+    pre_fit_error = float(np.sqrt(np.mean(gap ** 2)))
 
     length = int(post.sum())
     placebo, df = _placebo_lifts(y, x, pre, length)
@@ -104,6 +115,8 @@ def analyze_test(
     did = float(
         (y[post].mean() / y[pre].mean()) / (ctrl_avg[post].mean() / ctrl_avg[pre].mean()) - 1.0
     )
+    if not np.isfinite([lift, ci_low, ci_high, p_value, did, pre_fit_error]).all():
+        raise ValueError("analysis produced non-finite values; check outcome scale and controls")
 
     return Result(
         lift=lift,
@@ -113,4 +126,6 @@ def analyze_test(
         did_lift=did,
         weights=weights,
         pre_fit_error=pre_fit_error,
+        alpha=float(alpha),
+        df=df,
     )

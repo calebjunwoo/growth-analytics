@@ -45,13 +45,48 @@ def fit_weights(treated_pre: np.ndarray, controls_pre: np.ndarray) -> np.ndarray
     return w / total
 
 
-def validate_panel(panel: pd.DataFrame, treated: list[str], test_start: str) -> None:
-    """Raise ``ValueError`` for any input the analysis cannot handle honestly."""
+def canonical_date(value, name: str = "date") -> str:
+    """Read a calendar day without silently discarding times or time zones."""
+    try:
+        stamp = pd.Timestamp(value)
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise ValueError(f"{name} must contain valid calendar dates") from exc
+    if (stamp is pd.NaT or stamp.tzinfo is not None
+            or any((stamp.hour, stamp.minute, stamp.second, stamp.microsecond, stamp.nanosecond))):
+        raise ValueError(f"{name} must contain calendar dates without times or time zones")
+    return stamp.strftime("%Y-%m-%d")
+
+
+def clean_panel(panel: pd.DataFrame) -> pd.DataFrame:
+    """Return a validated daily panel without mutating the caller's frame."""
+    if not isinstance(panel, pd.DataFrame) or not panel.columns.is_unique:
+        raise ValueError("panel must be a DataFrame with unique columns")
     missing = {"date", "region", "outcome"} - set(panel.columns)
     if missing:
         raise ValueError(f"panel is missing columns: {sorted(missing)}")
+    if panel.empty:
+        raise ValueError("panel is empty")
+    panel = panel.copy()
+    try:
+        parsed_dates = {d: canonical_date(d) for d in panel["date"].unique()}
+        panel["date"] = [parsed_dates[d] for d in panel["date"]]
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("date must contain valid calendar dates without times or time zones") from exc
+    if panel["region"].isna().any():
+        raise ValueError("panel has missing region identifiers")
+    if not all(isinstance(r, str) and r.strip() for r in panel["region"]):
+        raise ValueError("region identifiers must be nonempty strings")
     if panel["outcome"].isna().any():
         raise ValueError("panel has NaN outcomes")
+    try:
+        outcome = panel["outcome"].to_numpy(dtype=float)
+    except (ValueError, TypeError) as exc:
+        raise ValueError("outcome must be finite numeric values") from exc
+    if not np.isfinite(outcome).all():
+        raise ValueError("outcome must be finite numeric values")
+    panel["outcome"] = outcome
+    if (outcome < 0).any():
+        raise ValueError("panel has negative outcomes; relative lift needs counts or revenue")
     if panel.duplicated(["date", "region"]).any():
         raise ValueError("panel has duplicate (date, region) rows")
 
@@ -61,9 +96,22 @@ def validate_panel(panel: pd.DataFrame, treated: list[str], test_start: str) -> 
     short = [r for r in regions if counts[r] != len(dates)]
     if short:
         raise ValueError(f"region {short[0]} is missing dates (panel must be balanced)")
+    expected = pd.date_range(dates[0], dates[-1], freq="D").strftime("%Y-%m-%d").tolist()
+    if dates != expected:
+        raise ValueError("panel must have consecutive daily dates")
+    return panel
 
+
+def validate_panel(panel: pd.DataFrame, treated: list[str], test_start: str) -> None:
+    """Raise ``ValueError`` for any input the analysis cannot handle honestly."""
+    panel = clean_panel(panel)
+    test_start = canonical_date(test_start, "test_start")
+    regions = sorted(panel["region"].unique())
+    dates = sorted(panel["date"].unique())
     if not treated:
         raise ValueError("no treated regions given")
+    if len(set(treated)) != len(treated):
+        raise ValueError("duplicate treated regions are not allowed")
     unknown = sorted(set(treated) - set(regions))
     if unknown:
         raise ValueError(f"treated regions not in panel: {unknown}")
@@ -74,8 +122,6 @@ def validate_panel(panel: pd.DataFrame, treated: list[str], test_start: str) -> 
             f"({len(set(treated))} treated of {len(regions)})"
         )
 
-    if (panel["outcome"] < 0).any():
-        raise ValueError("panel has negative outcomes; relative lift needs counts or revenue")
     pre = panel[panel["date"] < test_start]
     if pre[pre["region"].isin(treated)]["outcome"].sum() <= 0:
         raise ValueError("treated regions have zero outcome before the test")

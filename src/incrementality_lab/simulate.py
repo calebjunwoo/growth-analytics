@@ -5,6 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from .synth import canonical_date
+
 
 def simulate_panel(
     n_regions: int,
@@ -23,10 +25,32 @@ def simulate_panel(
     before the lift is applied, so the same seed with and without a lift differ only
     by the lift itself.
     """
+    for name, value in (("n_regions", n_regions), ("n_days", n_days)):
+        if not isinstance(value, (int, np.integer)) or isinstance(value, bool) or value < 1:
+            raise ValueError(f"{name} must be a positive integer")
+    if not np.isfinite(lift) or lift < -1.0:
+        raise ValueError("lift must be finite and at least -1")
+    if not np.isfinite(noise) or noise < 0.0:
+        raise ValueError("noise must be finite and nonnegative")
+    if lift != 0.0 and not treated:
+        raise ValueError("treated regions are required when a lift is applied")
+    if treated is not None and len(set(treated)) != len(treated):
+        raise ValueError("duplicate treated regions are not allowed")
+    start = canonical_date(start, "start")
+    if test_start is not None:
+        test_start = canonical_date(test_start, "test_start")
     rng = np.random.default_rng(seed)
     dates = pd.date_range(start, periods=n_days, freq="D")
+    if lift != 0.0:
+        if test_start is None:
+            raise ValueError("test_start is required when a lift is applied")
+        if not dates[0] <= pd.Timestamp(test_start) <= dates[-1]:
+            raise ValueError("test_start must be within the generated dates when a lift is applied")
     t = np.arange(n_days)
     regions = [f"r{i:02d}" for i in range(n_regions)]
+    unknown = sorted(set(treated or []) - set(regions))
+    if unknown:
+        raise ValueError(f"unknown treated regions: {unknown}")
 
     level = rng.lognormal(mean=np.log(1000.0), sigma=0.6, size=n_regions)
     trend_load = rng.normal(1.0, 0.2, n_regions)
@@ -51,11 +75,6 @@ def simulate_panel(
     outcome = np.exp(log_y)
 
     if treated and lift != 0.0:
-        if test_start is None:
-            raise ValueError("test_start is required when a lift is applied")
-        unknown = sorted(set(treated) - set(regions))
-        if unknown:
-            raise ValueError(f"unknown treated regions: {unknown}")
         after = np.asarray(dates >= pd.Timestamp(test_start))
         cols = [regions.index(r) for r in treated]
         outcome[np.ix_(after, cols)] *= 1.0 + lift

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Reject invalid dates, nonfinite outcomes, duplicate treatment regions, invalid
+  confidence levels and zero counterfactuals. Refuse to shorten placebo windows
+  when the history cannot support the requested test horizon.
+- Validate simulation and design settings; include `alpha` and `df` in JSON results.
+- Scan complete Git history in CI with a pinned gitleaks binary.
 - `scripts/validate.py --history-days ... [--test-days N]` checks no effect and a 5% lift
   at every supplied history length. Rows are flushed as they finish for long runs.
 - Invalid run counts, history lengths and test lengths exit with an argument error.

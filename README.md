@@ -6,6 +6,9 @@ The point of the repo is the checking. Every number the tool produces can be com
 
 Everything here runs on synthetic data. No ad account is contacted and no client data is used.
 
+The interval and p-value are experimental. Calibration depends on the history length;
+the 180-day case below exceeds the intended false-positive rate.
+
 ## What it does
 
 | Command | What it does |
@@ -33,13 +36,19 @@ $ incrementality simulate --out p.csv --regions 20 --days 148 \
     --treated r00,r01,r02 --lift 0.08 --test-start 2026-05-01 --seed 7
 $ incrementality analyze --csv p.csv --treated r00,r01,r02 --start 2026-05-01
 lift      +8.50%
-interval  +5.17% to +11.83%
-p-value   0.008
+interval  +5.31% to +11.69%
+p-value   0.003
 diff-in-diff lift  +8.39%
 pre-period fit error  2.43%
 ```
 
-Input for `analyze` is a CSV with `date`, `region` and `outcome` columns, one row per region per day.
+Input for `analyze` is a CSV with `date`, `region` and `outcome` columns, one row per
+region per calendar day. Dates must be consecutive and every region must have every
+date. Outcomes must be finite and nonnegative. Invalid inputs return an error.
+
+`analyze --json` includes `alpha` and `df`, the confidence level parameter and the t
+degrees of freedom used for the interval. Keep these fields when converting a geo
+result into evidence for another model.
 
 ## How it works
 
@@ -79,7 +88,11 @@ Tests: `pytest`. They cover the weights (nonnegative, sum to 1, recover a known 
 
 - Only simulated data has been used. The simulation is mine, so it is friendlier than real sales data in ways I cannot list. Real regions have promotions, holidays and spillover that this does not model.
 - Spillover between treated and control regions makes the estimated lift smaller than the truth.
-- It needs about 10 or more regions and a stable history of at least 28 days before the test. Fewer regions or a shorter history raises an error instead of returning a number.
+- It requires at least three control regions, at least 28 pre-period days and enough
+  additional history to evaluate a placebo window as long as the test. A 28-day
+  history cannot calibrate a 56-day test. More regions and a stable history are
+  needed for a useful comparison; meeting the input checks alone does not establish
+  reliable inference.
 - It does not compare with the lift studies that ad platforms offer, and it makes no claim about how it would rank against them.
 - The power numbers in `design` come from sliding windows along your own history, so they are only as good as that history.
 
