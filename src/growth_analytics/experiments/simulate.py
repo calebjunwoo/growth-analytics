@@ -76,7 +76,7 @@ def simulate_panel(
 
     if treated and lift != 0.0:
         after = np.asarray(dates >= pd.Timestamp(test_start))
-        cols = [regions.index(r) for r in treated]
+        cols = np.array([regions.index(r) for r in treated], dtype=int)
         outcome[np.ix_(after, cols)] *= 1.0 + lift
 
     frame = pd.DataFrame(outcome, index=dates, columns=regions)
