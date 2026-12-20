@@ -8,20 +8,29 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install -e . pytest ruff mypy
+      - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy src
       - run: pytest -q
+      - name: The README workflow runs end to end
+        run: |
+          set -e
+          cd "$(mktemp -d)"
+          growth metrics payback --cac 200 --revenue 50 --margin 0.8 --churn 0.05
+          growth experiment simulate --out geo.csv --regions 20 --days 150 --start 2026-01-01 --treated r00,r07,r13 --lift 0.08 --test-start 2026-04-30 --seed 3
+          growth experiment analyze --csv geo.csv --treated r00,r07,r13 --start 2026-04-30 --json > geo-result.json
+          growth budget simulate --out weekly.csv --truth-out truth.json --weeks 156 --seed 1 --spend-corr 0.9
+          growth budget allocate --csv weekly.csv --budget 330
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -36,13 +45,18 @@ jobs:
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # A pinned binary over all of history; the action scans only the pushed range, which breaks
+      # on the merges that brought the other two projects in.
+      - name: Scan history for secrets
+        run: |
+          set -e
+          v=8.24.3
+          base=https://github.com/gitleaks/gitleaks/releases/download/v$v
+          curl -fsSLO "$base/gitleaks_${v}_linux_x64.tar.gz"
+          curl -fsSL "$base/gitleaks_${v}_checksums.txt" | grep "gitleaks_${v}_linux_x64.tar.gz" | sha256sum -c -
+          tar -xzf "gitleaks_${v}_linux_x64.tar.gz" gitleaks
+          ./gitleaks git --redact --exit-code 1 .

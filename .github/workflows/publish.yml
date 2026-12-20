@@ -1,6 +1,7 @@
 name: Publish to PyPI
 # Runs when a GitHub Release is published. Needs a trusted publisher set up on PyPI
-# (project growth-metrics-kit, workflow publish.yml, environment pypi). No token is stored here.
+# (project growth-analytics, workflow publish.yml, environment pypi). No token is stored here.
+# growth-analytics is not on PyPI yet: register a pending trusted publisher there before the first release.
 on:
   release:
     types: [published]
