@@ -1,21 +1,49 @@
-name: Publish to PyPI
-# Runs when a GitHub Release is published. Needs a trusted publisher set up on PyPI
-# (project growth-analytics, workflow publish.yml, environment pypi). No token is stored here.
-# growth-analytics is not on PyPI yet: register a pending trusted publisher there before the first release.
+name: Release
+# Runs when a GitHub Release is published: builds the package, checks that it installs and runs,
+# and attaches the wheel and source archive to the release.
+# PyPI is off until a trusted publisher exists there (project growth-analytics, workflow publish.yml,
+# environment pypi). Then set the repository variable PUBLISH_TO_PYPI to true. No token is stored here.
 on:
   release:
     types: [published]
+permissions:
+  contents: read
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
-    environment: pypi
     permissions:
-      id-token: write
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install build
-      - run: python -m build
+      - name: The tag must match the package version
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/growth_analytics/__init__.py)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, package $version"; exit 1; }
+      - run: pip install build && python -m build
+      - name: Install the wheel in a clean environment and run it
+        run: |
+          python -m venv /tmp/clean && /tmp/clean/bin/pip install -q dist/*.whl
+          /tmp/clean/bin/growth --help
+      - run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+  pypi:
+    needs: build
+    if: vars.PUBLISH_TO_PYPI == 'true'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
       - uses: pypa/gh-action-pypi-publish@release/v1
