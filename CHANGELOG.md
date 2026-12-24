@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 (2026-12-24)
+
+First release on PyPI: `pip install growth-analytics`. The code is the same as 0.2.0.
+
 ## 0.2.0 (2026-12-21)
 
 growth-metrics-kit, incrementality-lab and budget-optimizer are now one package, `growth-analytics`, with one command, `growth`. The history of all three is kept in this repository.

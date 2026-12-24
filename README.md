@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/calebjunwoo/growth-analytics/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/calebjunwoo/growth-analytics/actions/workflows/ci.yml)
 
-The analysis I run when a growth team asks where the next dollar should go. One Python package with one command, `growth`, covering three questions in the order they usually come up:
+The analysis behind one question from a growth team: where should the next dollar go? One Python package with one command, `growth`, covering three questions in the order they usually come up:
 
 1. **Do the unit economics work?** `growth metrics`: CAC payback, LTV, viral loops, A/B test sizes.
 2. **Did the ads cause the sales?** `growth experiment`: design and read a geo experiment with a synthetic control.
@@ -13,7 +13,7 @@ Each part is checked against simulated data where the true answer is known, and 
 ## Install
 
 ```sh
-pip install git+https://github.com/calebjunwoo/growth-analytics
+pip install growth-analytics
 ```
 
 Python 3.11 or later; numpy, scipy and pandas.
